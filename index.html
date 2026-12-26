@@ -223,6 +223,7 @@ tr.cxr td{opacity:.45;filter:blur(.6px)}tr.cxr td.st{opacity:1;filter:none}
  #page{padding:8px}.pos{height:auto}.pl .grid{max-height:55vh}.hb{display:none}
  .modal>div.wide{width:98vw!important;max-width:98vw}
 }
+.sy{font-size:11px;font-weight:700;padding:3px 8px;border-radius:8px;margin-right:6px;background:rgba(255,255,255,.12)}.sy.ok{color:#69db7c}.sy.er{color:#ff8787}
 .hlogo{height:30px;max-width:90px;object-fit:contain;border-radius:5px;background:#fff;padding:2px}
 .inl{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.inl .rt2{margin-left:auto;display:flex;gap:8px;align-items:center}
 .ni2{background:none;color:#888;padding:0 4px;font-size:14px}.ni2.has{color:var(--pri)}
@@ -274,7 +275,7 @@ function load(){try{DB=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!DB)DB
   DB.inv=DB.inv||{items:[],days:{}};DB.inv.moves=DB.inv.moves||[];
   if(!DB.expCats)DB.expCats=[...new Set(['Grocery','Gas','Utility Bills','Salary','Other',...DB.expenses.map(x=>x.category)])];
   save()}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){alert('Storage full! Export a backup first / use smaller images.')}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){alert('Storage full! Export a backup first / use smaller images.')}if(typeof syMark==='function'&&SY.cfg)syMark()}
 function log(action,entity,detail){DB.audit.push({at:Date.now(),user:S.user?S.user.name:'-',action,entity,detail:detail||''})}
 function touch(r){r.editedBy=S.user.name;r.editedAt=Date.now()}
 function softDel(arr,id,label,a,b){
@@ -320,7 +321,7 @@ const pwField=(id,attrs)=>`<div class="pw"><input id="${id}" type="password" ${a
 function loginView(){
   $('app').innerHTML=`<div class="login"><h2>${esc(DB.settings.name)}</h2><p class="muted">POS Login</p>
   <input id="lu" placeholder="Username" autocomplete="off"><br><br>${pwField('lp',`placeholder="Password" onkeydown="if(event.key==='Enter')doLogin()"`)}<br>
-  <button onclick="doLogin()" style="width:100%">Login</button></div>`;
+  <button onclick="doLogin()" style="width:100%">Login</button><p style="text-align:center;margin:12px 0 0"><a href="#" class="muted" onclick="syLoginLink();return false">☁ Cloud sync</a></p></div>`;
 }
 const sessGet=()=>{try{return JSON.parse(localStorage.getItem('rpos_sess'))||{}}catch(e){return{}}};
 const sessSet=m=>{try{localStorage.setItem('rpos_sess',JSON.stringify(m))}catch(e){}};
@@ -329,10 +330,10 @@ setInterval(chkSess,3000);window.addEventListener('storage',chkSess);
 function doLogin(){
   const u=DB.users.find(x=>!x.deleted&&x.active!==false&&x.username&&x.username===$('lu').value.trim()&&x.password===$('lp').value);
   if(!u){alert('Wrong username or password');return}
-  S.user=u;S.sid=uid('S');{const m=sessGet();m[u.id]=S.sid;sessSet(m)}sessionStorage.setItem('rpos_u',u.id);sessionStorage.setItem('rpos_sid',S.sid);log('LOGIN','user',u.name);save();
+  S.user=u;S.sid=uid('S');{const m=sessGet();m[u.id]=S.sid;sessSet(m)}syClaim();sessionStorage.setItem('rpos_u',u.id);sessionStorage.setItem('rpos_sid',S.sid);log('LOGIN','user',u.name);save();
   S.hist=[];S.view=can('pos')?'pos':(Object.keys(PAGES).find(can)||'pos');S.cart=null;render();
 }
-function logout(){log('LOGOUT','user',S.user.name);save();{const m=sessGet();if(m[S.user.id]===S.sid){delete m[S.user.id];sessSet(m)}}S.user=null;S.sid=null;sessionStorage.removeItem('rpos_u');sessionStorage.removeItem('rpos_sid');loginView()}
+function logout(){log('LOGOUT','user',S.user.name);save();syRelease(S.user.id,S.sid);{const m=sessGet();if(m[S.user.id]===S.sid){delete m[S.user.id];sessSet(m)}}S.user=null;S.sid=null;sessionStorage.removeItem('rpos_u');sessionStorage.removeItem('rpos_sid');loginView()}
 
 /* ---------- Layout ---------- */
 function holdCount(t){return DB.orders.filter(o=>!o.deleted&&o.status==='hold'&&(!t||o.type===t)).length}
@@ -344,7 +345,7 @@ function sidebar(){
   return `<div class="side"><div class="logo"><span class="lb">${s.logo?img(s.logo):esc(s.name)}</span></div><nav>${nav}</nav>
   <div class="bt"><button class="lo" onclick="logout()"><span class="ni">↪</span><span class="lb">Logout</span></button><div class="ver">v1.2</div></div></div>`;
 }
-function header(){return `<div class="hdr"><div class="hl"><button class="bk" title="Show / hide menu" onclick="togMenu()">☰</button>${DB.settings.logo?`<img class="hlogo" src="${DB.settings.logo}">`:''}<b>${esc(DB.settings.name)}</b></div><div class="hu">${headBtns()}<div class="hb">${esc(S.user.name)} <small>(${esc(S.user.role)})</small></div>${avatar(S.user)}</div></div>`}
+function header(){return `<div class="hdr"><div class="hl"><button class="bk" title="Show / hide menu" onclick="togMenu()">☰</button>${DB.settings.logo?`<img class="hlogo" src="${DB.settings.logo}">`:''}<b>${esc(DB.settings.name)}</b></div><div class="hu"><span id="sy_st" class="sy" style="display:none"></span>${headBtns()}<div class="hb">${esc(S.user.name)} <small>(${esc(S.user.role)})</small></div>${avatar(S.user)}</div></div>`}
 function headBtns(){
   if(!can('hdr_ctl'))return '';
   let h=`<button class="hbtn" title="Deleted / cancelled records" onclick="S.showDel=!S.showDel;render()">${S.showDel?'🙈 Hide deleted':'👁 Show deleted'}</button>`;
@@ -377,6 +378,7 @@ function render(){
   const ok=can(S.view);
   $('app').innerHTML=`<div class="shell ${S.side?'col':''} ${S.mob?'mob':''}"><div class="ovl" onclick="S.mob=false;render()"></div>${sidebar()}<div class="main">${header()}<div id="page">${ok?VIEWS[S.view].html():'<p class="muted">No page is available for this login.</p>'}</div></div></div>`;
   if(ok&&VIEWS[S.view].init)VIEWS[S.view].init();
+  syInd();
 }
 setInterval(()=>{document.querySelectorAll('.tmr').forEach(e=>{const s=Math.floor((Date.now()-+e.dataset.ts)/1000);e.textContent=p2(Math.floor(s/60))+':'+p2(s%60)})},1000);
 
@@ -1037,7 +1039,7 @@ function saveAccess(){
 /* ================= SETTINGS ================= */
 VIEWS.settings={html(){
   const T=S.setTab||'receipt',s=DB.settings;
-  const tabs={receipt:'Print bill design',tables:'Tables',users:'Users & Passwords',tone:'Kitchen tone',backup:'Backup'};
+  const tabs={receipt:'Print bill design',tables:'Tables',users:'Users & Passwords',tone:'Kitchen tone',cloud:'Cloud sync',backup:'Backup'};
   let b='';
   if(T==='receipt')b=`<div class="two"><div class="box"><label>Restaurant name</label><input id="s_n" value="${esc(s.name)}"><label>Address</label><input id="s_a" value="${esc(s.address)}"><label>Phone</label><input id="s_p" value="${esc(s.phone)}">
    <label>Bill last message</label><input id="s_f" value="${esc(s.footer)}"><div class="g2"><div><label>Font style</label><select id="s_ft">${['monospace','Arial, sans-serif','Georgia, serif','Courier New, monospace','Verdana, sans-serif'].map(f=>`<option ${f===s.font?'selected':''}>${f}</option>`).join('')}</select></div><div><label>Font size (px)</label><input id="s_fs" type="number" value="${s.fontSize}"></div></div>
@@ -1049,6 +1051,7 @@ VIEWS.settings={html(){
   if(T==='users')b=S.user.role!=='admin'?'<p class="muted">Admin only</p>':`<div class="tw"><table><tr><th>Name</th><th>Role</th><th>Username</th><th>Current password</th><th>New password</th><th></th></tr>${DB.users.filter(u=>!u.deleted).map(u=>`<tr><td>${esc(u.name)}</td><td>${u.role}</td><td><input id="cu_${u.id}" value="${esc(u.username||'')}"></td><td>${pwField('op_'+u.id,`readonly autocomplete="off" value="${esc(u.password||'')}" placeholder="-"`)}</td><td>${pwField('cp_'+u.id,'placeholder="new password" autocomplete="new-password"')}</td>
    <td><button class="sm ok" onclick="saveCred('${u.id}')">Save</button> ${u.role!=='admin'&&u.username?`<button class="sm bad" onclick="rmCred('${u.id}')">Remove login</button>`:''}</td></tr>`).join('')}</table></div><p class="muted">Changing the admin username/password asks for the old password.</p>`;
   if(T==='tone')b=`<div class="box" style="max-width:520px"><b>New-order tone (kitchen display)</b><p class="muted">Plays for a few seconds when a new order (or new items) arrive on the Kitchen Display. Keep the file small (under 1.5 MB).</p><input type="file" accept="audio/*" onchange="setTone(this.files[0])"><p>Current: <b>${s.tone?esc(s.toneName||'uploaded tone'):'default beep'}</b></p><button class="ok" onclick="S.ringing=false;ringTone()">▶ Test</button> <button class="sm bad" onclick="DB.settings.tone='';DB.settings.toneName='';save();render()">Remove tone</button></div>`;
+  if(T==='cloud')b=syTab();
   if(T==='backup')b=`<div class="box" style="max-width:520px"><button onclick="exportDB()">⬇ Backup export (JSON)</button> <label style="display:inline-block;margin-left:8px">Restore: <input type="file" accept=".json" onchange="importDB(this.files[0])"></label><hr><button class="bad" onclick="resetAll()">Reset all data</button></div>`;
   return `<div class="tabs">${Object.keys(tabs).map(k=>`<button class="${T===k?'on':''}" onclick="S.setTab='${k}';render()">${tabs[k]}</button>`).join('')}</div>${b}`}};
 function sampleOrder(){return{no:123,type:'takeaway',name:'Ali',phone:'0300xxxxxxx',staff:S.user.name,items:[{name:'Zinger Burger',price:450,qty:2,note:''},{name:'Cold Drink',price:80,qty:1,note:''}],discount:50,dtype:'amt',delivery:0,status:'paid',payments:[{method:'cash',amount:930}],received:1000,change:70,createdAt:Date.now(),paidAt:Date.now(),note:''}}
@@ -1069,9 +1072,11 @@ VIEWS.delivery={html(){
   <div class="tw"><table><tr><th>Order#</th><th>Time</th><th>Customer</th><th>Phone</th><th>Address</th><th>Total</th><th>Status</th><th>Rider</th><th></th></tr>${l.map(o=>`<tr class="${o.status==='cancelled'?'cxr':''}"><td>${o.no}</td><td>${tm(o.createdAt)}</td><td>${esc(o.name)}</td><td>${esc(o.phone)}</td><td class="nt">${esc(o.address||'')}</td><td><b>${fm(o.total)}</b></td><td><span class="tag ${o.status}">${o.status==='hold'?'pending':o.comp?'complimentary':o.status}</span></td><td>${esc(o.rider||'')}</td><td><button class="sm sec" onclick="billModal(DB.orders.find(x=>x.id==='${o.id}'))">Bill</button></td></tr>`).join('')||'<tr><td colspan="9" class="muted">No delivery orders</td></tr>'}</table></div>`}};
 /* ================= START ================= */
 function init(){
-  load();const id=sessionStorage.getItem('rpos_u');
+  syLoad();load();const id=sessionStorage.getItem('rpos_u');
   if(id){const u=DB.users.find(x=>x.id===id&&!x.deleted),sd=sessionStorage.getItem('rpos_sid');if(u&&sd&&sessGet()[u.id]===sd){S.user=u;S.sid=sd}}
   render();
+  if(SY.cfg){syncNow();syLoop()}
+  else if(/^#cs=/.test(location.hash)){try{const [u,k]=atob(location.hash.slice(4)).split('|');history.replaceState(null,'',location.pathname);syConnect(u,k,true)}catch(e){}}
 }
 /* ================= DASHBOARD (VINC layout) ================= */
 VIEWS.dashboard={html(){
@@ -1308,8 +1313,138 @@ function saveCred(id){
   else apply();
 }
 function rmCred(id){const u=DB.users.find(x=>x.id===id);ask('Remove this login?',()=>{u.username='';u.password='';log('EDIT','credentials removed',u.name);save();render()})}
-function importDB(f){const r=new FileReader();r.onload=e=>{try{const d=JSON.parse(e.target.result);if(!d.users||!d.orders)throw 0;ask('Existing data will be replaced. Continue?',()=>{DB=d;save();S.user=null;location.reload()})}catch(x){notice('Invalid backup file')}};r.readAsText(f)}
-function resetAll(){inputBox('All data will be deleted. Type DELETE',{},v=>{if(v==='DELETE'){localStorage.removeItem(KEY);sessionStorage.clear();location.reload()}else notice('Reset cancel')})}
+function importDB(f){const r=new FileReader();r.onload=e=>{try{const d=JSON.parse(e.target.result);if(!d.users||!d.orders)throw 0;ask(SY.cfg?'Existing data will be replaced on ALL connected devices. Continue?':'Existing data will be replaced. Continue?',()=>{DB=d;save();S.user=null;location.reload()})}catch(x){notice('Invalid backup file')}};r.readAsText(f)}
+function resetAll(){inputBox('All data will be deleted. Type DELETE',{},v=>{if(v==='DELETE'){['rpos_sync_cfg','rpos_sync_sh','rpos_sess'].forEach(k=>localStorage.removeItem(k));localStorage.removeItem(KEY);sessionStorage.clear();location.reload()}else notice('Reset cancel')})}
+
+/* ================= CLOUD SYNC (Google Sheet) ================= */
+const SY={cfg:null,sh:{},rev:0,off:0,busy:false,dirty:true,fails:0,first:false,sess:null,cq:null,rq:null,ok:0,status:''};
+function syHash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)+'.'+s.length}
+function syLoad(){try{SY.cfg=JSON.parse(localStorage.getItem('rpos_sync_cfg'))||null}catch(e){}try{const s=JSON.parse(localStorage.getItem('rpos_sync_sh'));if(s){SY.sh=s.sh||{};SY.rev=s.rev||0}}catch(e){}}
+function syStore(){try{localStorage.setItem('rpos_sync_sh',JSON.stringify({sh:SY.sh,rev:SY.rev}))}catch(e){}}
+function syMark(){SY.dirty=true;syncSoon()}
+function syRecs(){
+  const R={},arr=(p,a)=>(a||[]).forEach(r=>{if(r&&r.id)R[p+'|'+r.id]=r});
+  arr('users',DB.users);arr('products',DB.products);arr('orders',DB.orders);arr('expenses',DB.expenses);arr('attendance',DB.attendance);
+  arr('regs',DB.register.sessions);arr('moves',DB.inv.moves);arr('invitems',DB.inv.items);
+  for(const d in DB.inv.days)for(const i in DB.inv.days[d])R['invday|'+d+'|'+i]=DB.inv.days[d][i];
+  DB.audit.forEach(a=>{R['audit|'+a.at+'|'+syHash(a.user+'|'+a.action+'|'+a.entity+'|'+a.detail)]=a});
+  const st=Object.assign({},DB.settings);delete st.logo;delete st.tone;
+  R['blob|settings']=st;R['blob|logo']={v:DB.settings.logo||''};R['blob|tone']={v:DB.settings.tone||''};
+  R['blob|categories']={v:DB.categories};R['blob|tables']={v:DB.tables};R['blob|expCats']={v:DB.expCats||[]};
+  R['blob|seq']={seq:DB.seq,empSeq:DB.empSeq};
+  return R}
+function syScan(){
+  const R=syRecs(),push=[],now=Date.now()+SY.off;
+  for(const k in R){const js=JSON.stringify(R[k]),h=syHash(js),s=SY.sh[k];
+    if(!s||s.h!==h){const ts=Math.max(now,(s?s.ts:0)+1);SY.sh[k]={h,ts,p:1};push.push({key:k,ts,json:js})}
+    else if(s.p)push.push({key:k,ts:s.ts,json:js})}
+  for(const k in SY.sh){if(!(k in R)&&k.indexOf('blob|')!==0&&k.indexOf('audit|')!==0){const s=SY.sh[k];if(s.x&&!s.p)continue;
+    if(s.x){push.push({key:k,ts:s.ts,json:'null'});continue}
+    const ts=Math.max(now,s.ts+1);SY.sh[k]={h:'x',ts,x:1,p:1};push.push({key:k,ts,json:'null'})}}
+  return push}
+async function syCall(cfg,body){
+  const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({k:cfg.key},body)),redirect:'follow'});
+  return await r.json()}
+function syUpsert(arr,id,val,idx){
+  const i=idx.get(id);
+  if(val===null){if(i!==undefined){const o=arr[i];const j=arr.indexOf(o);if(j>=0)arr.splice(j,1);idx.delete(id);arr.forEach((r,n)=>{if(r&&r.id)idx.set(r.id,n)})}return}
+  if(i!==undefined&&arr[i]){const o=arr[i];Object.keys(o).forEach(k=>delete o[k]);Object.assign(o,val)}
+  else{arr.push(val);idx.set(id,arr.length-1)}}
+function syApply(ch){
+  const maps={users:DB.users,products:DB.products,orders:DB.orders,expenses:DB.expenses,attendance:DB.attendance,regs:DB.register.sessions,moves:DB.inv.moves,invitems:DB.inv.items};
+  const idx={};for(const p in maps){idx[p]=new Map();maps[p].forEach((r,n)=>{if(r&&r.id)idx[p].set(r.id,n)})}
+  let any=false,ord=false;
+  for(const c of ch){
+    const s=SY.sh[c.key];if(s&&s.ts>=c.ts)continue;
+    const a=c.key.split('|'),p=a[0];let val;try{val=c.json==='null'?null:JSON.parse(c.json)}catch(e){continue}
+    if(maps[p]){syUpsert(maps[p],a[1],val,idx[p]);if(p!=='users'||1)any=true;if(p==='orders')ord=true}
+    else if(p==='invday'){DB.inv.days[a[1]]=DB.inv.days[a[1]]||{};if(val===null)delete DB.inv.days[a[1]][a[2]];else{const o=DB.inv.days[a[1]][a[2]];if(o){Object.keys(o).forEach(k=>delete o[k]);Object.assign(o,val)}else DB.inv.days[a[1]][a[2]]=val}any=true}
+    else if(p==='audit'){if(!s&&val)DB.audit.push(val)}
+    else if(p==='blob'){const b=a[1];
+      if(b==='settings'){const lg=DB.settings.logo,tn=DB.settings.tone;Object.keys(DB.settings).forEach(k=>delete DB.settings[k]);Object.assign(DB.settings,val);DB.settings.logo=lg||'';DB.settings.tone=tn||'';any=true}
+      else if(b==='logo'){DB.settings.logo=val.v;any=true}
+      else if(b==='tone'){DB.settings.tone=val.v;any=true}
+      else if(b==='categories'){DB.categories=val.v;any=true}
+      else if(b==='tables'){DB.tables=val.v;any=true}
+      else if(b==='expCats'){DB.expCats=val.v;any=true}
+      else if(b==='seq'){DB.seq=Math.max(DB.seq||0,val.seq||0);DB.empSeq=Math.max(DB.empSeq||1,val.empSeq||1)}}
+    SY.sh[c.key]=val===null?{h:'x',ts:c.ts,x:1}:{h:syHash(c.json),ts:c.ts}}
+  if(ch.some(c=>c.key.indexOf('audit|')===0))DB.audit.sort((x,y)=>x.at-y.at);
+  return {any,ord}}
+async function syncNow(){
+  if(!SY.cfg||SY.busy)return;SY.busy=true;let chg=false,ordChg=false;
+  try{
+    for(let loop=0;loop<40;loop++){
+      let all=[],push=[];
+      if(!SY.first&&SY.dirty){SY.dirty=false;all=syScan()}
+      let sz=0;for(const it of all){if(sz>2500000&&push.length)break;push.push(it);sz+=it.json.length}
+      const left=all.length-push.length;
+      const body={since:SY.rev,push};if(SY.cq)body.claim=SY.cq;if(SY.rq)body.release=SY.rq;
+      let res;
+      try{res=await syCall(SY.cfg,body)}catch(e){res={err:'offline'}}
+      if(!res||res.err){SY.dirty=true;SY.fails++;SY.status=res&&res.err==='auth'?'Wrong secret':'Offline';break}
+      SY.fails=0;SY.ok=Date.now();SY.status='';
+      if(SY.cq&&body.claim===SY.cq)SY.cq=null;if(SY.rq&&body.release===SY.rq)SY.rq=null;
+      SY.off=res.now-Date.now();
+      push.forEach(it=>{const s=SY.sh[it.key];if(s&&s.ts===it.ts)delete s.p});
+      const r=syApply(res.changes||[]);if(r.any)chg=true;if(r.ord)ordChg=true;
+      SY.rev=res.upto;SY.sess=res.sess||{};
+      if(left>0)SY.dirty=true;
+      if(SY.first&&!res.more)SY.first=false;
+      if(!res.more&&!SY.dirty)break}
+    syStore();if(chg||ordChg){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+  }catch(e){SY.fails++;SY.status='Error'}
+  SY.busy=false;syInd();syCheckSess();
+  if(chg)syRefresh(ordChg);
+  if(SY.dirty&&!SY.fails)syncSoon();
+}
+function syncSoon(){if(!SY.cfg)return;clearTimeout(SY.t2);SY.t2=setTimeout(()=>{if(!SY.busy)syncNow()},350)}
+function syLoop(){clearTimeout(SY.t);if(!SY.cfg)return;const v=S.view;
+  const gap=document.hidden?20000:(SY.fails?Math.min(30000,4000*(SY.fails+1)):((v==='kitchen'||v==='dispatch')?2500:4000));
+  SY.t=setTimeout(async()=>{await syncNow();syLoop()},gap)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&SY.cfg){syncSoon()}});
+function syRefresh(ord){
+  if(!S.user)return;const v=S.view;
+  if(v==='kitchen'&&$('kc')){refreshKitchen();return}
+  if(v==='dispatch'&&$('dpl')){drawDispatch();return}
+  if(v==='pos'||$('modal')||$('askbox'))return;
+  const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
+  render()}
+function syInd(){const e=$('sy_st');if(!e)return;if(!SY.cfg){e.style.display='none';return}e.style.display='';
+  const ok=!SY.fails&&SY.ok;e.textContent=ok?'☁ Synced':(SY.status?'☁ '+SY.status:'☁ ...');e.className='sy '+(ok?'ok':'er')}
+/* single-device login through the cloud */
+function syClaim(){if(SY.cfg){SY.cq={uid:S.user.id,sid:S.sid};SY.sess=SY.sess||{};SY.sess[S.user.id]=S.sid;S.sidAck=false;syncSoon()}}
+function syRelease(u,sid){if(SY.cfg){SY.rq={uid:u,sid};syncNow()}}
+function syCheckSess(){
+  if(!SY.cfg||!S.user||!S.sid||!SY.sess)return;const cur=SY.sess[S.user.id];
+  if(cur===S.sid){S.sidAck=true;return}
+  if(S.sidAck&&cur&&cur!==S.sid){S.user=null;S.sid=null;sessionStorage.removeItem('rpos_u');sessionStorage.removeItem('rpos_sid');loginView();alert('This user has logged in on another device. You have been logged out.')}}
+/* connect */
+function syForm(forLogin){
+  const c=SY.cfg||{};
+  return `<h3 style="margin-top:0">☁ Cloud sync (Google Sheet)</h3><label>Web app URL</label><input id="sy_u" value="${esc(c.url||'')}" placeholder="https://script.google.com/macros/s/.../exec"><label>Secret</label><input id="sy_k" value="${esc(c.key||'')}" placeholder="same secret as in the script">
+  <div class="row" style="margin-top:10px"><div><button class="sec" style="width:100%" onclick="closeModal()">Cancel</button></div><div><button style="width:100%" onclick="syConnect($('sy_u').value.trim(),$('sy_k').value.trim())">Connect</button></div></div>`}
+function syLoginLink(){modal(syForm(1),420)}
+async function syConnect(url,key,force){
+  if(!/^https:\/\/script\.google\.com\//.test(url)||!key)return notice('Enter the web app URL and the secret');
+  notice('Connecting...');const cfg={url,key};let r;
+  try{r=await syCall(cfg,{peek:1})}catch(e){return notice('Cannot reach the URL. Check the link and the deployment access (Anyone).')}
+  if(!r||r.err)return notice(r&&r.err==='auth'?'Wrong secret':'Connection failed');
+  const go=()=>{localStorage.setItem('rpos_sync_cfg',JSON.stringify(cfg));SY.cfg=cfg;
+    if(r.rev>0){DB=syEmpty();SY.sh={};SY.rev=0;SY.first=true;SY.dirty=false;closeModal();notice('Downloading cloud data...');
+      syncNow().then(()=>{if(SY.first||SY.fails)return notice('Download failed: '+(SY.status||'try again'));if(!DB.users.length)DB.users=defaultDB().users;save();location.reload()})}
+    else{SY.sh={};SY.rev=0;SY.first=false;SY.dirty=true;closeModal();if(S.user)syClaim();syncNow().then(()=>{notice(SY.fails?'Upload failed: '+SY.status:'Connected. This device data is uploaded.');syLoop();if(S.user)render()})}};
+  if(r.rev>0&&!force)ask('Cloud already has data. Data on THIS device will be replaced by the cloud data. Continue?',go);else go()}
+function syEmpty(){return{seq:0,empSeq:1,users:[],categories:[],products:[],tables:[],orders:[],expenses:[],attendance:[],register:{sessions:[]},inv:{items:[],days:{},moves:[]},audit:[],expCats:[],settings:Object.assign({},defaultDB().settings)}}
+function syDisc(){ask('Disconnect this device from the cloud?',()=>{localStorage.removeItem('rpos_sync_cfg');SY.cfg=null;SY.sess=null;clearTimeout(SY.t);render();notice('Disconnected')})}
+function syLink(){const c=SY.cfg;if(!c)return;const l=location.href.split('#')[0]+'#cs='+btoa(c.url+'|'+c.key);
+  (navigator.clipboard?navigator.clipboard.writeText(l):Promise.reject()).then(()=>notice('Device link copied'),()=>inputBox('Device link (copy it)',{value:l},()=>{}))}
+function syTab(){
+  if(S.user.role!=='admin')return '<p class="muted">Admin only</p>';
+  const c=SY.cfg;
+  return `<div class="box" style="max-width:560px"><b>Cloud sync (Google Sheet)</b><p class="muted">Status: <b>${c?(SY.fails?'Offline / error '+esc(SY.status):'Connected'):'Not connected'}</b></p>
+  ${c?`<p class="muted">URL: ${esc(c.url.slice(0,60))}...</p><button class="ok" onclick="syncNow().then(()=>toast('Synced'))">Sync now</button> <button onclick="syLink()">Copy device link</button> <button class="sm bad" onclick="syDisc()">Disconnect</button><p class="muted">Open the device link on other devices (tablet, mobile, kitchen PC). They connect automatically.</p>`
+  :`<button onclick="syLoginLink()">Connect</button>`}</div>`}
 
 init();
 </script>
