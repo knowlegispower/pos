@@ -275,7 +275,7 @@ function load(){try{DB=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!DB)DB
   DB.inv=DB.inv||{items:[],days:{}};DB.inv.moves=DB.inv.moves||[];
   if(!DB.expCats)DB.expCats=[...new Set(['Grocery','Gas','Utility Bills','Salary','Other',...DB.expenses.map(x=>x.category)])];
   save()}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){alert('Storage full! Export a backup first / use smaller images.')}if(typeof syMark==='function'&&SY.cfg)syMark()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){alert('Storage full! Export a backup first / use smaller images.')}if(typeof syMark==='function'&&SY.cfg)syMark();if(typeof stationSoon==='function')stationSoon()}
 function log(action,entity,detail){DB.audit.push({at:Date.now(),user:S.user?S.user.name:'-',action,entity,detail:detail||''})}
 function touch(r){r.editedBy=S.user.name;r.editedAt=Date.now()}
 function softDel(arr,id,label,a,b){
@@ -591,10 +591,10 @@ function commitOrder(o){
 }
 function saveHold(){const o=buildOrder();if(!o)return;uncomp(o);o.status='hold';commitOrder(o);afterSave();toast('Order '+o.no+' saved')}
 function printBill(){const o=buildOrder();if(!o)return;if(!o.createdAt)o.createdAt=Date.now();billModal(o)}
-function billModal(o){S.bm=o;modal(`<div class="bmh"><button class="ol" onclick="printHTML(rcpt(S.bm,'bill'))">Print</button><button class="ib" style="margin-left:auto" onclick="closeModal()">✕</button></div><iframe class="pv" srcdoc="${esc(rcpt(o,'bill'))}"></iframe>`)}
-function printKot(){const o=buildOrder();if(!o)return;if(o.status!=='paid')o.status='hold';commitOrder(o);printHTML(rcpt(o,'kot'));afterSave();toast('KOT print / order saved '+o.no)}
+function billModal(o){S.bm=o;modal(`<div class="bmh"><button class="ol" onclick="printBill(S.bm)">Print</button><button class="ib" style="margin-left:auto" onclick="closeModal()">✕</button></div><iframe class="pv" srcdoc="${esc(rcpt(o,'bill'))}"></iframe>`)}
+function printKot(){const o=buildOrder();if(!o)return;if(o.status!=='paid')o.status='hold';commitOrder(o);if(DB.settings.autoPrint)stationSoon();else printHTML(rcpt(o,'kot'));afterSave();toast(DB.settings.autoPrint?'Order saved, KOT goes to kitchen printer '+o.no:'KOT print / order saved '+o.no)}
 function finalizePaid(o){
-  o.status='paid';o.paidAt=Date.now();o.paidBy=S.user.name;commitOrder(o);printHTML(rcpt(o,'bill'));closeModal();afterSave();toast('Order '+o.no+' paid ✔');
+  o.status='paid';o.paidAt=Date.now();o.paidBy=S.user.name;commitOrder(o);printBill(o);closeModal();afterSave();toast('Order '+o.no+' paid ✔');
 }
 function payComp(){
   if(!can('complimentary'))return notice('No complimentary access');
@@ -681,7 +681,7 @@ function editOrder(id){
     items:o.items.map(i=>Object.assign({},i,{saved:true,wasCx:!!i.cancelled})),discount:o.discount||'',dtype:o.dtype||'amt',delivery:o.delivery||'',received:'',auto:{}};
   S.noteOpen=false;S.discOpen=!!o.discount;go('pos');
 }
-function kotOrder(id){printHTML(rcpt(DB.orders.find(o=>o.id===id),'kot'))}
+function kotOrder(id){reprintKot(id)}
 /* cancel reason (saved per user) */
 function reasonModal(title,cb){
   S.rz={cb};
@@ -739,7 +739,7 @@ function orderModal(id){
    ['Paid',o.paidAt&&o.status==='paid'?dt(o.paidAt)+' — '+esc(o.paidBy||''):''],['Edited',o.editedBy?dt(o.editedAt)+' — '+esc(o.editedBy):''],['Cancelled',o.status==='cancelled'?dt(o.cancelledAt)+' — '+esc(o.cancelledBy||'')+' — '+esc(o.cancelReason||''):''],
    ['Removed items',(o.cancelledItems||[]).map(i=>esc(i.name)+'×'+i.qty+' ('+esc(i.by)+(i.reason?': '+esc(i.reason):'')+')').join(', ')],['Dispatched',o.dispatchedAt?dt(o.dispatchedAt)+' — '+esc(o.dispatchedBy||''):''],['Deleted',o.deleted?esc(o.deletedBy||''):'']];
   S.bm=o;
-  modal(`<div class="bmh"><h3 style="margin:0">Bill ${o.no}</h3><button class="ol" onclick="printHTML(rcpt(S.bm,'bill'))">Print</button><button class="ib" style="margin-left:auto" onclick="closeModal()">✕</button></div>
+  modal(`<div class="bmh"><h3 style="margin:0">Bill ${o.no}</h3><button class="ol" onclick="printBill(S.bm)">Print</button><button class="ib" style="margin-left:auto" onclick="closeModal()">✕</button></div>
   <div class="d2"><table>${rows.filter(r=>r[1]!==''&&r[1]!=null).map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</table><iframe class="pv" srcdoc="${esc(rcpt(o,'bill'))}"></iframe></div>`,820);
 }
 
@@ -818,7 +818,7 @@ function refreshKitchen(){
   if(!$('kc'))return;const os=kShown();kAlert(os);
   $('kc').innerHTML=os.map(o=>`<div class="oc kc ${o.kitchen==='hold'?'hold':''}"><div class="kh t-${o.type}"><span>${o.no}</span><span>${typeHead(o)}</span><span class="tmr" data-ts="${o.createdAt}">00:00</span></div>
   <div class="ocb"><ul style="list-style:none;padding:0;margin:4px 0">${byBatch(kLines(o)).map((g,n)=>(n?'<li class="sep"></li>':'')+g.map(i=>kLine(o,i)).join('')).join('')}</ul>${o.note?`<div class="kno">Note: ${esc(o.note)}</div>`:''}</div>
-  <div class="kf"><button class="sm ok" onclick="kDone('${o.id}')">Complete</button><button class="sm" style="background:#f59f00" onclick="kHold('${o.id}')">${o.kitchen==='hold'?'Resume':'Hold'}</button><button class="sm sec" onclick="printHTML(rcpt(DB.orders.find(x=>x.id==='${o.id}'),'kot',kSel()))">Print</button></div></div>`).join('')||'<p class="muted">No active orders</p>';
+  <div class="kf"><button class="sm ok" onclick="kDone('${o.id}')">Complete</button><button class="sm" style="background:#f59f00" onclick="kHold('${o.id}')">${o.kitchen==='hold'?'Resume':'Hold'}</button><button class="sm sec" onclick="reprintKot('${o.id}')">Print</button></div></div>`).join('')||'<p class="muted">No active orders</p>';
   const m={};os.forEach(o=>kLive(o).forEach(i=>{const r=m[i.name]=m[i.name]||{pack:0,serv:0},left=i.qty-(i.ready||0);if(o.type==='takeaway'||o.type==='delivery'||i.pack)r.pack+=left;else r.serv+=left}));
   $('ks').innerHTML='<h3 style="margin-top:0">Remaining items</h3>'+(Object.keys(m).length?`<table class="kt"><tr><th>Name</th><th>Pack</th><th>Service</th><th>Total</th></tr>${Object.keys(m).map(n=>`<tr><td>${esc(n)}</td><td>${m[n].pack||'-'}</td><td>${m[n].serv||'-'}</td><td class="st"><button class="sec sm" data-n="${esc(n)}" onclick="kAdj(this.dataset.n,1)">−</button><b>${m[n].pack+m[n].serv}</b><button class="sec sm" data-n="${esc(n)}" onclick="kAdj(this.dataset.n,-1)">+</button></td></tr>`).join('')}</table>`:'<p class="muted">—</p>');
 }
@@ -1039,7 +1039,7 @@ function saveAccess(){
 /* ================= SETTINGS ================= */
 VIEWS.settings={html(){
   const T=S.setTab||'receipt',s=DB.settings;
-  const tabs={receipt:'Print bill design',tables:'Tables',users:'Users & Passwords',tone:'Kitchen tone',cloud:'Cloud sync',backup:'Backup'};
+  const tabs={receipt:'Print bill design',tables:'Tables',users:'Users & Passwords',tone:'Kitchen tone',print:'Printing',cloud:'Cloud sync',backup:'Backup'};
   let b='';
   if(T==='receipt')b=`<div class="two"><div class="box"><label>Restaurant name</label><input id="s_n" value="${esc(s.name)}"><label>Address</label><input id="s_a" value="${esc(s.address)}"><label>Phone</label><input id="s_p" value="${esc(s.phone)}">
    <label>Bill last message</label><input id="s_f" value="${esc(s.footer)}"><div class="g2"><div><label>Font style</label><select id="s_ft">${['monospace','Arial, sans-serif','Georgia, serif','Courier New, monospace','Verdana, sans-serif'].map(f=>`<option ${f===s.font?'selected':''}>${f}</option>`).join('')}</select></div><div><label>Font size (px)</label><input id="s_fs" type="number" value="${s.fontSize}"></div></div>
@@ -1051,6 +1051,7 @@ VIEWS.settings={html(){
   if(T==='users')b=S.user.role!=='admin'?'<p class="muted">Admin only</p>':`<div class="tw"><table><tr><th>Name</th><th>Role</th><th>Username</th><th>Current password</th><th>New password</th><th></th></tr>${DB.users.filter(u=>!u.deleted).map(u=>`<tr><td>${esc(u.name)}</td><td>${u.role}</td><td><input id="cu_${u.id}" value="${esc(u.username||'')}"></td><td>${pwField('op_'+u.id,`readonly autocomplete="off" value="${esc(u.password||'')}" placeholder="-"`)}</td><td>${pwField('cp_'+u.id,'placeholder="new password" autocomplete="new-password"')}</td>
    <td><button class="sm ok" onclick="saveCred('${u.id}')">Save</button> ${u.role!=='admin'&&u.username?`<button class="sm bad" onclick="rmCred('${u.id}')">Remove login</button>`:''}</td></tr>`).join('')}</table></div><p class="muted">Changing the admin username/password asks for the old password.</p>`;
   if(T==='tone')b=`<div class="box" style="max-width:520px"><b>New-order tone (kitchen display)</b><p class="muted">Plays for a few seconds when a new order (or new items) arrive on the Kitchen Display. Keep the file small (under 1.5 MB).</p><input type="file" accept="audio/*" onchange="setTone(this.files[0])"><p>Current: <b>${s.tone?esc(s.toneName||'uploaded tone'):'default beep'}</b></p><button class="ok" onclick="S.ringing=false;ringTone()">▶ Test</button> <button class="sm bad" onclick="DB.settings.tone='';DB.settings.toneName='';save();render()">Remove tone</button></div>`;
+  if(T==='print')b=prTab();
   if(T==='cloud')b=syTab();
   if(T==='backup')b=`<div class="box" style="max-width:520px"><button onclick="exportDB()">⬇ Backup export (JSON)</button> <label style="display:inline-block;margin-left:8px">Restore: <input type="file" accept=".json" onchange="importDB(this.files[0])"></label><hr><button class="bad" onclick="resetAll()">Reset all data</button></div>`;
   return `<div class="tabs">${Object.keys(tabs).map(k=>`<button class="${T===k?'on':''}" onclick="S.setTab='${k}';render()">${tabs[k]}</button>`).join('')}</div>${b}`}};
@@ -1395,12 +1396,12 @@ async function syncNow(){
     syStore();if(chg||ordChg){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
   }catch(e){SY.fails++;SY.status='Error'}
   SY.busy=false;syInd();syCheckSess();
-  if(chg)syRefresh(ordChg);
+  if(chg){stationSoon();syRefresh(ordChg)}
   if(SY.dirty&&!SY.fails)syncSoon();
 }
 function syncSoon(){if(!SY.cfg)return;clearTimeout(SY.t2);SY.t2=setTimeout(()=>{if(!SY.busy)syncNow()},350)}
 function syLoop(){clearTimeout(SY.t);if(!SY.cfg)return;const v=S.view;
-  const gap=document.hidden?20000:(SY.fails?Math.min(30000,4000*(SY.fails+1)):((v==='kitchen'||v==='dispatch')?2500:4000));
+  const gap=(document.hidden&&!stOn())?20000:(SY.fails?Math.min(30000,4000*(SY.fails+1)):((v==='kitchen'||v==='dispatch')?2500:4000));
   SY.t=setTimeout(async()=>{await syncNow();syLoop()},gap)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&SY.cfg){syncSoon()}});
 function syRefresh(ord){
@@ -1445,6 +1446,64 @@ function syTab(){
   return `<div class="box" style="max-width:560px"><b>Cloud sync (Google Sheet)</b><p class="muted">Status: <b>${c?(SY.fails?'Offline / error '+esc(SY.status):'Connected'):'Not connected'}</b></p>
   ${c?`<p class="muted">URL: ${esc(c.url.slice(0,60))}...</p><button class="ok" onclick="syncNow().then(()=>toast('Synced'))">Sync now</button> <button onclick="syLink()">Copy device link</button> <button class="sm bad" onclick="syDisc()">Disconnect</button><p class="muted">Open the device link on other devices (tablet, mobile, kitchen PC). They connect automatically.</p>`
   :`<button onclick="syLoginLink()">Connect</button>`}</div>`}
+
+/* ================= AUTO PRINT (QZ Tray + print station) ================= */
+const ST={busy:false,qz:null};
+const stOn=()=>{try{return localStorage.getItem('rpos_station')==='1'}catch(e){return false}};
+function qzLoad(){return new Promise(res=>{if(window.qz)return res(true);if(ST.qz)return ST.qz.then(res);
+  ST.qz=new Promise(r=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js';s.onload=()=>r(true);s.onerror=()=>{ST.qz=null;r(false)};document.head.appendChild(s)});ST.qz.then(res)})}
+async function qzReady(){try{if(!(await qzLoad()))return false;if(qz.websocket.isActive())return true;await qz.websocket.connect({retries:1,delay:1});return true}catch(e){return false}}
+async function printTo(printer,html){
+  if(printer&&await qzReady()){
+    try{const cfg=qz.configs.create(printer,{units:'mm',margins:0,size:{width:DB.settings.paper==='58'?56:76},scaleContent:true});
+      await qz.print(cfg,[{type:'pixel',format:'html',flavor:'plain',data:html}]);return true}catch(e){toast('Print error: '+(e.message||e))}}
+  printHTML(html);return false}
+function routeFor(i){const p=DB.products.find(x=>x.id===i.pid),cat=p?p.cat:'',R=DB.settings.printRoutes||{};return R[cat]||DB.settings.kitchenPrinter||''}
+async function printKotRoutes(o,items){
+  const g={};items.forEach(i=>(g[routeFor(i)]=g[routeFor(i)]||[]).push(i));
+  for(const pr in g)await printTo(pr,rcpt(Object.assign({},o,{items:g[pr]}),'kot'))}
+async function stationRun(){
+  if(!stOn()||!DB.settings.autoPrint||ST.busy)return;ST.busy=true;
+  try{for(const o of DB.orders.slice()){
+    if(o.deleted)continue;let ch=false;
+    if(o.status!=='cancelled'){
+      const kp=o.kp||[],bs=[...new Set(o.items.filter(i=>!i.cancelled).map(i=>i.batch||0))].filter(b=>!kp.includes(b));
+      if(bs.length){o.kp=kp.concat(bs);ch=true;save();await printKotRoutes(o,o.items.filter(i=>!i.cancelled&&bs.includes(i.batch||0)))}
+      if(o.reprint&&o.reprint>(o.reprintDone||0)){o.reprintDone=o.reprint;ch=true;save();await printKotRoutes(o,live(o))}}
+    if(o.billReq&&o.billReq>(o.billDone||0)){o.billDone=o.billReq;save();await printTo(DB.settings.counterPrinter||'',rcpt(o,'bill'))}
+  }}catch(e){}
+  ST.busy=false}
+function stationSoon(){if(!stOn())return;clearTimeout(ST.t);ST.t=setTimeout(stationRun,500)}
+setInterval(()=>{if(stOn())stationRun()},4000);
+function printBill(o){
+  if(!DB.settings.autoPrint){printHTML(rcpt(o,'bill'));return}
+  const r=DB.orders.find(x=>x.id===o.id)||o;r.billReq=Date.now();save();stationSoon();toast('Bill sent to counter printer')}
+function reprintKot(id){
+  const o=DB.orders.find(x=>x.id===id);if(!o)return;
+  if(!DB.settings.autoPrint){printHTML(rcpt(o,'kot'));return}
+  o.reprint=Date.now();save();stationSoon();toast('KOT sent to kitchen printer')}
+function stationToggle(on){
+  if(on){DB.orders.forEach(o=>{o.kp=[...new Set(o.items.map(i=>i.batch||0))];o.reprintDone=o.reprint||0;o.billDone=o.billReq||0});save();localStorage.setItem('rpos_station','1');qzReady().then(ok=>{toast(ok?'Print station ON, QZ Tray connected':'Print station ON, QZ Tray NOT found');render()})}
+  else{localStorage.removeItem('rpos_station');render()}}
+function prSave(){const s=DB.settings;s.autoPrint=$('pr_on').checked;s.counterPrinter=$('pr_c').value.trim();s.kitchenPrinter=$('pr_k').value.trim();
+  const R={};DB.categories.forEach((c,i)=>{const v=$('pr_r'+i).value.trim();if(v)R[c]=v});s.printRoutes=R;log('EDIT','settings','printing');save();toast('Saved')}
+async function prDetect(){if(!(await qzReady()))return notice('QZ Tray not found. Install and run it on this PC.');
+  try{const l=await qz.printers.find();$('prl').innerHTML=l.map(x=>`<option value="${esc(x)}">`).join('');notice(l.length+' printers found')}catch(e){notice('Could not list printers')}}
+function prTest(k){const o=sampleOrder();o.items.forEach(i=>i.pid=(DB.products[0]||{}).id);
+  if(k==='bill')printTo(DB.settings.counterPrinter||'',rcpt(o,'bill'));else printKotRoutes(o,o.items)}
+function prTab(){
+  if(S.user.role!=='admin')return '<p class="muted">Admin only</p>';
+  const s=DB.settings,R=s.printRoutes||{},on=stOn();
+  return `<datalist id="prl"></datalist><div class="box" style="max-width:640px"><b>Automatic printing</b>
+  <label><input type="checkbox" id="pr_on" style="width:auto" ${s.autoPrint?'checked':''}> Auto print (KOT on every new order / added items, bill on payment)</label>
+  <label>Counter printer (bill)</label><input id="pr_c" list="prl" value="${esc(s.counterPrinter||'')}" placeholder="exact Windows printer name">
+  <label>Default kitchen printer</label><input id="pr_k" list="prl" value="${esc(s.kitchenPrinter||'')}" placeholder="exact Windows printer name">
+  <label>Category printers (empty = default kitchen printer)</label>
+  ${DB.categories.map((c,i)=>`<div class="g2" style="align-items:center"><div><b>${esc(c)}</b></div><div><input id="pr_r${i}" list="prl" value="${esc(R[c]||'')}"></div></div>`).join('')}
+  <div class="row" style="margin-top:10px"><div><button class="ok" style="width:100%" onclick="prSave()">Save</button></div><div><button class="sec" style="width:100%" onclick="prDetect()">Detect printers</button></div></div>
+  <div class="row" style="margin-top:6px"><div><button class="sec" style="width:100%" onclick="prSave();prTest('bill')">Test bill</button></div><div><button class="sec" style="width:100%" onclick="prSave();prTest('kot')">Test KOT</button></div></div></div>
+  <div class="box" style="max-width:640px;margin-top:12px"><b>Print station (this device)</b><p class="muted">Turn this ON only on the always-on cashier PC (QZ Tray installed). Other devices just send orders; this PC prints them. Keep this browser window open (not minimized).</p>
+  <label><input type="checkbox" style="width:auto" ${on?'checked':''} onchange="stationToggle(this.checked)"> This PC is the print station</label></div>`}
 
 init();
 </script>
